@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8" />
+    <title>GeoBBox</title>
+
+    <!-- Leaflet -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-draw/dist/leaflet.draw.css" />
+
+    <style>
+        body {
+            margin: 0;
+            font-family: sans-serif;
+            background: #0b1220;
+            color: #e5e7eb;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: auto;
+            padding: 20px;
+        }
+
+        h1 {
+            font-size: 34px;
+            margin-bottom: 20px;
+        }
+
+        label {
+            display: block;
+            margin-top: 16px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        .desc {
+            font-size: 12px;
+            color: #9ca3af;
+            margin-bottom: 6px;
+        }
+
+        textarea,
+        input {
+            width: 100%;
+            padding: 10px;
+            margin-top: 4px;
+            background: #1f2937;
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+        }
+
+        button {
+            margin-top: 10px;
+            padding: 8px 12px;
+            background: #374151;
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #4b5563;
+        }
+
+        #map {
+            height: 400px;
+            margin-top: 20px;
+        }
+
+        .result {
+            background: #064e3b;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 20px;
+        }
+
+        .history {
+            margin-top: 20px;
+            background: #111827;
+            padding: 10px;
+            border-radius: 8px;
+            font-size: 12px;
+        }
+
+        .history-item {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+            margin-bottom: 6px;
+        }
+
+        .history-text {
+            flex: 1;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .small-btn {
+            padding: 2px 6px;
+            font-size: 11px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+
+        <h1>GeoJSON and BBOX Viewer for Flickr API</h1>
+
+        <h2>使い方</h2>
+        <ol>
+            <li>GeoJSONを貼り付けるか、GeoJSONファイルを選択すると地図上にGeoJSONが描画されます。</li>
+            <li>地図上で矩形を描画するとbboxが自動で取得されます。</li>
+            <li>bboxを入力して「地図に表示」ボタンを押すと、地図上に矩形が描画されます。</li>
+            <li>「bboxをコピー」ボタンでFlickr形式のbboxをコピーできます。</li>
+            <li> 履歴は最大10件まで保存され、コピーや再表示が可能です。</li>
+        </ol>
+
+        <label>GeoJSON入力</label>
+        <div class="desc">GeoJSONを貼り付けるかファイルをアップロードすると、地図に表示されてbboxが自動で取得されます（ファイルは .geojson または .json 形式です）</div>
+        <textarea id="geojsonText" placeholder='例: {"type":"FeatureCollection", ...}'></textarea>
+
+
+        <input type="file" id="fileInput">
+
+        <label>bbox入力</label>
+        <div class="desc">形式: 西経,南緯,東経,北緯（例: 139.5,35.6,139.8,35.7）</div>
+        <input id="bboxInput">
+
+        <button onclick="applyBBox()">地図に表示</button>
+        <button onclick="copyBBox()">bboxをコピー</button>
+        <button onclick="clearMap()">クリア</button>
+
+        <div id="map"></div>
+
+        <div class="result">
+            取得したbbox（Flickr形式）:<br>
+            <span id="bboxResult"></span>
+        </div>
+
+        <div class="history" id="history"><b>履歴</b></div>
+
+    </div>
+
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet-draw/dist/leaflet.draw.js"></script>
+
+    <script>
+        const map = L.map('map').setView([35.68, 139.76], 11);
+
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+        const drawnItems = new L.FeatureGroup();
+        map.addLayer(drawnItems);
+
+        let geoLayer = null;
+
+        /* ===== 固定6桁 ===== */
+        function formatNum(n) {
+            return Number(n).toFixed(6);
+        }
+
+        function normalizeLng(lng) {
+            while (lng > 180) lng -= 360;
+            while (lng < -180) lng += 360;
+            return lng;
+        }
+
+        function nowTime() {
+            return new Date().toLocaleTimeString("ja-JP", { hour12: false });
+        }
+
+        /* ===== 描画 ===== */
+        map.addControl(new L.Control.Draw({
+            draw: { rectangle: true, polygon: false, marker: false, circle: false, polyline: false, circlemarker: false },
+            edit: { featureGroup: drawnItems }
+        }));
+
+        map.on(L.Draw.Event.CREATED, e => {
+            drawnItems.clearLayers();
+            const layer = e.layer;
+            drawnItems.addLayer(layer);
+            updateBBox(layer.getBounds());
+        });
+
+        /* ===== bbox ===== */
+        function updateBBox(bounds, skipHistory = false) {
+            const west = normalizeLng(bounds.getWest());
+            const south = bounds.getSouth();
+            const east = normalizeLng(bounds.getEast());
+            const north = bounds.getNorth();
+
+            const bbox = `${formatNum(west)},${formatNum(south)},${formatNum(east)},${formatNum(north)}`;
+
+            document.getElementById("bboxInput").value = bbox;
+            document.getElementById("bboxResult").textContent = bbox;
+
+            if (!skipHistory) saveHistory(bbox);
+        }
+
+        function applyBBox(skipHistory = false) {
+            const val = document.getElementById("bboxInput").value;
+            const p = val.split(',').map(Number);
+            if (p.length !== 4 || p.some(isNaN)) return;
+
+            const west = normalizeLng(p[0]);
+            const south = p[1];
+            const east = normalizeLng(p[2]);
+            const north = p[3];
+
+            const bounds = [[south, west], [north, east]];
+
+            drawnItems.clearLayers();
+            L.rectangle(bounds, {
+                color: "#3b82f6",
+                weight: 2,
+                fillOpacity: 0.2
+            }).addTo(drawnItems);
+
+            map.fitBounds(bounds);
+
+            const bbox = `${formatNum(west)},${formatNum(south)},${formatNum(east)},${formatNum(north)}`;
+            document.getElementById("bboxResult").textContent = bbox;
+            document.getElementById("bboxInput").value = bbox;
+
+            if (!skipHistory) saveHistory(bbox);
+        }
+
+        /* ===== 操作 ===== */
+        function copyBBox() {
+            navigator.clipboard.writeText(document.getElementById("bboxInput").value);
+        }
+
+        function clearMap() {
+            drawnItems.clearLayers();
+            if (geoLayer) map.removeLayer(geoLayer);
+        }
+
+        /* ===== GeoJSON ===== */
+        let timer;
+        document.getElementById("geojsonText").addEventListener("input", e => {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                try {
+                    const geo = JSON.parse(e.target.value);
+                    showGeoJSON(geo);
+                } catch { }
+            }, 400);
+        });
+
+        document.getElementById("fileInput").addEventListener("change", e => {
+            const reader = new FileReader();
+            reader.onload = ev => {
+                const geo = JSON.parse(ev.target.result);
+                showGeoJSON(geo);
+            };
+            reader.readAsText(e.target.files[0]);
+        });
+
+        function showGeoJSON(geo) {
+            if (geoLayer) map.removeLayer(geoLayer);
+
+            geoLayer = L.geoJSON(geo, {
+                style: { color: "#f59e0b", weight: 2 }
+            }).addTo(map);
+
+            const bounds = geoLayer.getBounds();
+            map.fitBounds(bounds);
+            updateBBox(bounds);
+        }
+
+        /* ===== 履歴 ===== */
+        function saveHistory(bbox) {
+            let list = JSON.parse(localStorage.getItem("bboxHistory") || "[]");
+
+            if (list.length === 0 || list[0].bbox !== bbox) {
+                list.unshift({ bbox: bbox, time: nowTime() });
+            }
+
+            list = list.slice(0, 10);
+            localStorage.setItem("bboxHistory", JSON.stringify(list));
+            renderHistory();
+        }
+
+        function renderHistory() {
+            const list = JSON.parse(localStorage.getItem("bboxHistory") || "[]");
+            const el = document.getElementById("history");
+
+            el.innerHTML = "<b>履歴</b>";
+
+            list.forEach(item => {
+                const row = document.createElement("div");
+                row.className = "history-item";
+
+                const text = document.createElement("div");
+                text.className = "history-text";
+                text.textContent = `[${item.time}] ${item.bbox}`;
+
+                const showBtn = document.createElement("button");
+                showBtn.textContent = "表示";
+                showBtn.className = "small-btn";
+                showBtn.onclick = () => {
+                    document.getElementById("bboxInput").value = item.bbox;
+                    applyBBox(true);
+                };
+
+                const copyBtn = document.createElement("button");
+                copyBtn.textContent = "コピー";
+                copyBtn.className = "small-btn";
+                copyBtn.onclick = () => {
+                    navigator.clipboard.writeText(item.bbox);
+                };
+
+                row.appendChild(text);
+                row.appendChild(showBtn);
+                row.appendChild(copyBtn);
+
+                el.appendChild(row);
+            });
+        }
+
+        renderHistory();
+    </script>
+</body>
+
+</html>

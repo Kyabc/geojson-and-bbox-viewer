@@ -110,7 +110,7 @@
 <body>
     <div class="container">
 
-        <h1>GeoJSON and BBOX Viewer for Flickr API</h1>
+        <h1>GeoJSON and bbox Viewer for Flickr API</h1>
 
         <h2>使い方</h2>
         <ol>
@@ -119,12 +119,13 @@
             <li>bboxを入力して「地図に表示」ボタンを押すと、地図上に矩形が描画されます。</li>
             <li>「bboxをコピー」ボタンでFlickr形式のbboxをコピーできます。</li>
             <li> 履歴は最大10件まで保存され、コピーや再表示が可能です。</li>
+            <li> 質問やバグ報告などは Twitter (@tsaayk) までご連絡ください。</li>
         </ol>
 
         <label>GeoJSON入力</label>
+        <div class="desc">国内の都道府県や市区町村のGeoJSONは <a href="https://github.com/niiyz/JapanCityGeoJson/tree/master/geojson" target="_blank">こちら</a>を参照してください</div>
         <div class="desc">GeoJSONを貼り付けるかファイルをアップロードすると、地図に表示されてbboxが自動で取得されます（ファイルは .geojson または .json 形式です）</div>
         <textarea id="geojsonText" placeholder='例: {"type":"FeatureCollection", ...}'></textarea>
-
 
         <input type="file" id="fileInput">
 
